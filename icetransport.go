@@ -264,19 +264,10 @@ func (t *ICETransport) stop(shouldGracefullyClose bool) error {
 	gatherer := t.gatherer
 	t.lock.Unlock()
 
-	if conn != nil {
-		var closeErrs []error
-		if shouldGracefullyClose && gatherer != nil {
-			closeErrs = append(closeErrs, gatherer.GracefulClose())
+	closeGatherer := func() error {
+		if gatherer == nil {
+			return nil
 		}
-		closeErrs = append(closeErrs, conn.Close())
-		if readLoopDone != nil {
-			<-readLoopDone
-		}
-		t.closeEndpoints()
-
-		return util.FlattenErrs(closeErrs)
-	} else if gatherer != nil {
 		if shouldGracefullyClose {
 			return gatherer.GracefulClose()
 		}
@@ -284,7 +275,17 @@ func (t *ICETransport) stop(shouldGracefullyClose bool) error {
 		return gatherer.Close()
 	}
 
-	return nil
+	if conn != nil {
+		closeErrs := []error{closeGatherer(), conn.Close()}
+		if readLoopDone != nil {
+			<-readLoopDone
+		}
+		t.closeEndpoints()
+
+		return util.FlattenErrs(closeErrs)
+	}
+
+	return closeGatherer()
 }
 
 // OnSelectedCandidatePairChange sets a handler that is invoked when a new

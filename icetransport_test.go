@@ -6,6 +6,7 @@
 package webrtc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -14,8 +15,10 @@ import (
 	"time"
 
 	"github.com/pion/ice/v5"
+	"github.com/pion/logging"
 	"github.com/pion/transport/v5/test"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestICETransport_StartContextClosesOnCancel(t *testing.T) {
@@ -264,4 +267,45 @@ func TestICETransport_GetLocalAndRemoteParameters(t *testing.T) {
 	assert.Equal(t, answerLocalParameters.Password, offerRemoteParameters.Password)
 
 	closePairNow(t, offerer, answerer)
+}
+
+func TestICETransport_GetStatsAfterCloseDoesNotLog(t *testing.T) {
+	logs := &lockedBuffer{}
+	loggerFactory := logging.NewDefaultLoggerFactory()
+	loggerFactory.Writer = logs
+
+	api := NewAPI(WithSettingEngine(SettingEngine{LoggerFactory: loggerFactory}))
+	offerer, answerer, err := api.newPair(Configuration{})
+	require.NoError(t, err)
+
+	connected := untilConnectionState(PeerConnectionStateConnected, offerer, answerer)
+	require.NoError(t, signalPair(offerer, answerer))
+	<-connected
+
+	require.NoError(t, offerer.Close())
+	offerer.GetStats()
+
+	assert.Equal(t, ICEGathererStateClosed, offerer.iceGatherer.State())
+	assert.NotContains(t, logs.String(), "agent is closed")
+
+	require.NoError(t, answerer.Close())
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }
