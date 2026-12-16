@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/pion/webrtc/v5"
 )
@@ -49,15 +50,24 @@ func setupOfferHandler(pc **webrtc.PeerConnection) {
 		s.EnableSCTPSnap(true)
 		api := webrtc.NewAPI(webrtc.WithSettingEngine(s))
 
-		var err error
-		*pc, err = api.NewPeerConnection(webrtc.Configuration{
-			BundlePolicy: webrtc.BundlePolicyMaxBundle,
-		})
+		dumpPath := fmt.Sprintf("rtcstats-%d.jsonl", time.Now().UnixMilli())
+		tracer, err := newRTCStatsTracer(dumpPath, "PC_0", time.Second)
 		if err != nil {
 			http.Error(responseWriter, err.Error(), http.StatusInternalServerError)
 
 			return
 		}
+		fmt.Printf("📝 Writing rtcstats dump to %s\n", dumpPath)
+
+		*pc, err = api.NewPeerConnectionWithTracer(webrtc.Configuration{
+			BundlePolicy: webrtc.BundlePolicyMaxBundle,
+		}, tracer)
+		if err != nil {
+			http.Error(responseWriter, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+		tracer.setPeerConnection(*pc)
 
 		setupICECandidateHandler(*pc)
 		setupDataChannelHandler(*pc)

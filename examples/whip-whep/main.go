@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/intervalpli"
@@ -120,10 +121,12 @@ func whipHandler(res http.ResponseWriter, req *http.Request) { // nolint: cyclop
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(mediaEngine), webrtc.WithInterceptorRegistry(interceptorRegistry))
 
 	// Create a new RTCPeerConnection
-	peerConnection, err := api.NewPeerConnection(peerConnectionConfiguration)
+	tracer := newTracer("whip")
+	peerConnection, err := api.NewPeerConnectionWithTracer(peerConnectionConfiguration, tracer)
 	if err != nil {
 		panic(err)
 	}
+	tracer.setPeerConnection(peerConnection)
 
 	// Allow us to receive 1 video track and 1 audio track
 	if _, err = peerConnection.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
@@ -250,10 +253,12 @@ func whepHandler(res http.ResponseWriter, req *http.Request) { //nolint:cyclop
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(media), webrtc.WithInterceptorRegistry(ir))
 
 	// Create a new RTCPeerConnection
-	peerConnection, err := api.NewPeerConnection(peerConnectionConfiguration)
+	tracer := newTracer("whep")
+	peerConnection, err := api.NewPeerConnectionWithTracer(peerConnectionConfiguration, tracer)
 	if err != nil {
 		panic(err)
 	}
+	tracer.setPeerConnection(peerConnection)
 
 	// Add Video Track that is being written to from WHIP Session
 	rtpSenderVideo, err := peerConnection.AddTrack(videoTrack)
@@ -331,4 +336,16 @@ func writeAnswer(res http.ResponseWriter, peerConnection *webrtc.PeerConnection,
 
 	// Write Answer with Candidates as HTTP Response
 	fmt.Fprint(res, peerConnection.LocalDescription().SDP) //nolint: errcheck
+}
+
+// newTracer starts an rtcstats dump for a new PeerConnection.
+func newTracer(kind string) *rtcStatsTracer {
+	dumpPath := fmt.Sprintf("rtcstats-%s-%d.jsonl", kind, time.Now().UnixMilli())
+	tracer, err := newRTCStatsTracer(dumpPath, time.Second)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("Writing rtcstats dump to %s\n", dumpPath)
+
+	return tracer
 }
